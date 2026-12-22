@@ -1,17 +1,20 @@
 CC := gcc
-CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -O2 -Iinclude
+CFLAGS := -std=c11 -Wall -Wextra -Wpedantic -O2 -Iinclude -pthread
 TARGET := minios_tm
-SOURCES := src/main.c src/process_mgr.c src/ui.c
+SOURCES := $(wildcard src/*.c)
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCES) include/task.h include/ui.h
+$(TARGET): $(SOURCES) $(wildcard include/*.h)
 	$(CC) $(CFLAGS) $(SOURCES) -o $@
 
 test: $(TARGET)
-	bash tests/test_phase1.sh
+	python3 tests/run.py
+
+demo: $(TARGET)
+	./$(TARGET) --demo
 
 clean:
 	rm -f $(TARGET) *.o
 
-.PHONY: all test clean
+.PHONY: all test demo clean

@@ -1,243 +1,97 @@
-# MiniOS-TM v2.0 — Modern C11 CLI | Phase 1: Processes & System Calls
+# MiniOS-TM v4.0 · Phase 3
 
-**CSE233 Operating Systems | Galala University | Fall 2026**  
-**Approved Project:** Category 2 — Mini OS Task Manager  
-**Project:** MiniOS-TM: A Concurrent Process and Thread-Based Task Management System in Linux  
-**Group:** 04
+CSE233 Operating Systems · Galala University · Group 04 · Category 2
 
-## What's new in v2.0: Modern CLI Edition
-
-This is still the **approved MiniOS-TM** Linux C11 project, not a separate demonstration.
-The original Phase 1 process calls, foreground/background behavior, TaskPCB, and five original menu choices are preserved.
-
-- **ANSI true-color interface** on supported interactive Linux terminals, automatically colorless when output is redirected or the NO_COLOR environment variable is set.
-- **Live overview** with accurate total, RUNNING, COMPLETED and TERMINATED counts derived from the TaskPCB table.
-- **Timed monitor** (menu 6): 1-15 snapshots of process states; uses waitpid(WNOHANG) on each refresh, not an asynchronous monitoring thread.
-- **System-call inspector** (menu 7) describes fork, execvp, getpid/getppid, waitpid and kill.
-- Separate src/ui.c and include/ui.h to keep presentation independent of the OS process-management module.
-- Run ./minios_tm --version to identify the version; run make test for seven Linux regression tests.
-
-New source files: src/ui.c and include/ui.h. Original student screenshots under evidence/student_screenshots/ show the earlier v1 interface; generated Linux v2 evidence is included in the submitted ZIP.
-
-
-## 1. Team
-
-| Name | Student ID | Responsibility in approved proposal |
-|---|---|---|
-| Mohamed Ashraf (Leader) | 224109680 | Process management, Linux system calls, integration |
-| Nour Eldin Mahmoud | 224130194 | IPC, worker pool, synchronization (next phase) |
-| Kareem Mohamed | 224114103 | CPU scheduling and performance (later phase) |
-| Adham Amr | 226102481 | Memory tracking, page replacement, file I/O (later phase) |
-
-All members should understand the **Phase 1** code and be able to explain it.
-
-## 2. Purpose and connection to the approved project
-
-MiniOS-TM is a **Linux user-space task manager**, not a standalone example of `fork()`.
-The **Master Controller** provides an interactive command-line interface (CLI), accepts
-Linux commands as tasks, stores their control data in a `TaskPCB` table, creates child
-processes for each task, tracks their states, and supports foreground execution,
-background execution, and termination.
-
-This is the **process-management foundation** of the approved four-phase MiniOS-TM
-project. In later phases, the same application will be extended with IPC, POSIX threads,
-scheduling algorithms, memory management, and file persistence.
-
-## 3. Requirements demonstrated in Phase 1
-
-| Requirement | Meaningful implementation |
+| Team member | Student ID |
 |---|---|
-| Two cooperating processes | The **Master Controller** receives and monitors tasks; each **Child Worker Process** executes a real Linux command. |
-| `fork()` | Creates a new Linux child process for a submitted task. |
-| `execvp()` | Replaces the child's program with the selected Linux command, such as `ls`, `echo`, or `sleep`. |
-| `getpid()`, `getppid()` | Shows the controller's PID and parent PID, and each child's PID and parent PID. |
-| `waitpid(pid, ..., 0)` | Blocks the Master Controller until a foreground task finishes and collects its exit status. |
-| `waitpid(pid, ..., WNOHANG)` | Checks whether a background child has finished **without blocking** the CLI. Reaps finished children. |
-| `kill(pid, SIGTERM)` | Requests termination of a running task; the controller then calls `waitpid()` to reap it. |
-| `WIFEXITED`, `WEXITSTATUS`, `WIFSIGNALED`, `WTERMSIG` | Distinguishes normal completion, nonzero exit, and signal-based termination. |
-| Zombie prevention | Finished children are reaped with `waitpid()` during menu refresh and shutdown; active children are signaled and reaped on exit. |
+| Mohamed Ashraf (Leader) | 224109680 |
+| Nour Eldin Mahmoud | 224130194 |
+| Kareem Mohamed | 224114103 |
 
-**Note:** Background reaping happens when the CLI next refreshes or performs another
-menu action. A short-lived zombie is possible while the controller is waiting for
-keyboard input; it is reaped at the next refresh/shutdown. This Phase 1 program does
-not claim to provide asynchronous `SIGCHLD`-driven reaping.
+This Linux task manager runs external commands in child processes and captures their output through pipes. Phase 3 adds scheduling to the worker queue, tracks heap allocations, simulates page replacement and keeps results on disk.
 
-## 4. Files
+## Project milestones
 
-```text
-MiniOS-TM_Phase1_Submission/
-├── include/task.h              # TaskPCB and process state declarations
-├── src/main.c                  # Interactive Master Controller CLI
-├── src/process_mgr.c           # fork, exec, waitpid, PID, kill, cleanup
-├── src/ui.c                    # Modern UI, terminal color and system-call help
-├── include/ui.h                # UI declarations
-├── Makefile                    # Build/run tests on Linux
-├── README.md                   # This documentation
-├── DEMO_GUIDE_AR.md            # Step-by-step live demonstration and discussion
-├── tests/test_phase1.sh        # Seven automated Linux test scenarios
-└── evidence/                   # Genuine Linux terminal captures and test logs
-```
+| Phase | Implementation |
+|---|---|
+| 1 · Process control | Run foreground and background commands, collect exit status and cancel active tasks. |
+| 2 · IPC and threads | Three POSIX workers share a linked queue. A mutex protects task state, a semaphore signals work and pipes return child output. A logger thread writes events. |
+| 3 · Scheduling, memory and storage | Load batches, schedule jobs using FCFS, SJF or Round Robin, compare FIFO with LRU and export session results. |
 
-## 5. Requirements and compilation
+[دليل التشغيل بالعربي](DEMO_GUIDE_AR.md)
 
-**Environment:** Native Ubuntu Linux or Ubuntu on Windows Subsystem for Linux (WSL2).
-**Compiler:** `gcc`, `make`; C11 with POSIX system calls. No special libraries or
-`sudo` privileges are required to run the program.
+## Ubuntu or WSL2
+
+Use a writable project directory. Install missing dependencies with `sudo apt update` and `sudo apt install build-essential python3`. For a fresh checkout, run
 
 ```bash
-sudo apt update
-sudo apt install build-essential
-cd MiniOS-TM_Phase1_Submission
+git clone https://github.com/MohamedMigo/CSE233-MiniOS-TM.git
+cd CSE233-MiniOS-TM
 make
+make test
+make demo
 ./minios_tm
 ```
 
-To run the automated Linux checks:
+The demo executes the included example files, prints results and exits. The interactive program opens a menu. Run `make clean` to remove the executable and object files. Logs and reports are retained. Tests use temporary working directories.
 
-```bash
-make test
-```
+## Interactive walkthrough
 
-To remove the generated executable:
-
-```bash
-make clean
-```
-
-**Do not use a Windows `.exe` compiler** to demonstrate these Linux/POSIX process calls.
-Run the demo in Ubuntu/WSL2.
-
-## 6. Live demo: suggested inputs
-
-### A. Foreground process (`fork`, `execvp`, `getpid`, `getppid`, blocking `waitpid`)
-
-```text
-Choose: 1
-Linux command: echo "MiniOS Phase1 Verification"
-Estimated burst time: 1
-Estimated memory: 64
-Choose: 3 (display table)
-```
-
-Expected: the parent displays its PID, the child prints its PID and PPID, the
-command output appears, and Task #1 becomes **COMPLETED** with exit code **0**.
-
-### B. Concurrent background task and nonblocking monitoring
-
-```text
-Choose: 2
-Linux command: sleep 30
-Estimated burst time: 30
-Estimated memory: 256
-Choose: 3 (display while it is still running)
-```
-
-Expected: Task #2 has its own PID and is **RUNNING**, while the Master Controller
-remains responsive. The table shows the child's parent PID.
-
-### C. Termination and proper reaping
-
-```text
-Choose: 4
-Task ID: 2
-Choose: 3 (display updated table)
-```
-
-Expected: `kill(PID, SIGTERM)` followed by `waitpid`; Task #2 shows
-**TERMINATED** and **SIG15**, with no unreaped terminated child remaining.
-
-### D. Observe background *normal* completion
-
-```text
-Choose: 2
-Linux command: sleep 2
-Estimated burst time: 2
-Estimated memory: 128
-(wait about 3 seconds)
-Choose: 3
-```
-
-Expected: `[REAP]` log and **COMPLETED** with exit code **0**.
-
-### E. Observe failed execution
-
-```text
-Choose: 1
-Linux command: command_that_does_not_exist_12345
-Estimated burst time: 0
-Estimated memory: 64
-```
-
-Expected: `execvp failed`, the child exits **127**, and the task is **TERMINATED**.
-
-Choose **6** to monitor task states or **7** to inspect the system calls. Choose **5** to exit. All still-running child tasks receive SIGTERM (or SIGKILL
-if unresponsive), and the Master Controller reaps them before exiting.
-
-## 7. Task states and roles
-
-- **Master Controller (parent):** Reads tasks from the CLI, stores `TaskPCB` records,
-  launches child processes, polls task completion and displays task states.
-- **Child Worker (child):** Prints `getpid()` and `getppid()`, executes the requested
-  Linux command using `execvp()`, and returns its exit status to the parent.
-- **NEW/READY:** Declared states for the extensible TaskPCB model; Phase 1
-  transitions tasks to `READY` immediately before creation and to `RUNNING`
-  after a successful `fork()`.
-- **RUNNING:** A child has been launched and has not yet been reaped.
-- **COMPLETED:** The child exited normally with code 0.
-- **TERMINATED:** The child exited with a nonzero code, failed to execute, or
-  was terminated by a signal.
-- **WAITING:** Reserved for later task scheduling and synchronization phases.
-
-`burst_time` and `memory_size` are **user-entered metadata only** in Phase 1.
-The program does not yet allocate task memory or implement real CPU scheduling.
-Those features belong to later phases described in the approved proposal.
-
-## 8. Process workflow
-
-```text
-User --> Master Controller (CLI) --> TaskPCB record
-                   |
-                   +--> fork() --> Child PID
-                                       |
-                                       +--> getpid()/getppid()
-                                       +--> execvp(command, args)
-
-Foreground: Master ----waitpid(pid, 0)----> exit status + final task state
-Background: Master ----waitpid(WNOHANG)---> updates completed child later
-Cancellation: Master ----kill(SIGTERM)----> child ----waitpid()----> reaped
-Shutdown: Master ----SIGTERM/SIGKILL-----> remaining children reaped
-```
-
-## 9. Evidence and testing
-
-The `evidence/` folder contains **actual Ubuntu/Linux xterm screenshots** taken
-from a run of this C program under a virtual X display, plus saved console output
-from automated Linux tests. PID values change between runs.
-
-| Evidence | Shows |
+| Choice | Action |
 |---|---|
-| `01_foreground.png` | Master/child PID, PPID, `execvp`, blocking `waitpid`, completion |
-| `02_background_running.png` | Multiple cooperating processes, responsive CLI, RUNNING task |
-| `03_termination.png` | `kill(SIGTERM)`, wait/reap and TERMINATED task |
-| `04_background_completed.png` | Nonblocking `waitpid(WNOHANG)` and final COMPLETED state |
-| `linux_tests.txt` | Output of `make test` executed on Linux |
+| 12 | Select 1 for FCFS, 2 for non-preemptive SJF or 3 for Round Robin. For RR, enter a quantum in milliseconds (10–5000). Press Enter at the path prompt to use the corresponding sample. |
+| 11 | Wait until all jobs finish before starting another batch or exporting. |
+| 3, 8, 9 | View process status, inspect a task by ID, or see recent worker events. |
+| 13 | Enter 3 frames and press Enter for the default page sequence. Each step shows the current frames and any eviction. |
+| 14 | Inspect actual bytes in task records and ready nodes. Finished records stay available for output lookup. |
+| 15 | Write the current session's execution report. |
+| 5 | Cancel pending work, join threads and free history. Check the final heap count. |
 
-For the class demonstration, rerun on **your own Ubuntu/WSL2 machine**, take
-screenshots of the live terminal and confirm the same behavior. Console-generated
-screenshots in this submission are genuine test-run evidence, but they are not a
-substitute for your group's live explanation.
+Options 1 and 2 submit foreground and background commands. Use 4 for cancellation by task ID, 6 for timed monitoring, 7 for system calls and 10 for an internal sum on a worker.
 
-## 10. Scope limits / design choices
+## Batch format and scheduling
 
-- Commands are executed **directly** through `execvp()` (no shell by default).
-  Basic quotes and escaped spaces are accepted. Shell operators (`|`, `>`, `&&`)
-  require an explicit shell command, e.g. `sh -c "echo hi"`.
-- Phase 1 tracks up to `MAX_TASKS` (50) tasks in a fixed-size table.
-- Foreground tasks block the CLI until they exit; use background mode for
-  long-running commands that need cancellation from the menu.
-- This is a learning project to demonstrate Linux process control, not a
-  privileged task manager or full operating system.
+Use only trusted input files. The program runs the commands with your user permissions. Lines contain estimated seconds (1–3600), estimated KB (1–1048576) and a command separated by two vertical bars. Blank lines and lines starting with # are ignored. Example from `examples/jobs.txt`
 
----
-**Repository:** https://github.com/MohamedMigo/CSE233-MiniOS-TM  
-**Original proposal:** `CSE233_Group04_ProjectProposal.pdf` (approved Category 2).
+```text
+3 | 128 | echo A
+1 | 64  | echo B
+2 | 96  | echo C
+```
+
+The parser supports quoting and escapes. It directly runs the resolved executable with execve. Shell expansion, redirection and pipelines are not interpreted. Syntax and capacity are checked before admission. A missing executable ends that task with status 127. Session capacity is 50 tasks with at most 255 command bytes and 31 arguments including the program. Up to 8192 bytes of combined stdout and stderr are retained per task.
+
+- Manual submissions use all three worker threads. A batch requires an idle pool. One semaphore token circulates for that batch, so only one job runs at a time. Other submissions are blocked until the batch ends.
+- FCFS preserves file order (A, B, C). SJF inserts by ascending estimate (B, C, A) with stable ties. The estimates control order, not actual running time.
+- RR uses a wall-clock quantum. SIGSTOP and waitpid with WUNTRACED confirm a pause. The same node returns to the tail. SIGCONT resumes the same direct child with its original pipe and PID. Use single-process jobs. Descendant processes are outside this scheduler. OS load and polling can affect slice timing.
+- The RR example runs CPU-bound jobs with 320 and 220 ms of process CPU work. Each starts and ends once, even when resumed by a different worker.
+
+## Memory and storage
+
+The heap audit counts requested sizes of manager-owned records and queue nodes. A node is released when its task leaves the queue for good. Records are freed at shutdown. Estimated KB are metadata, independent of actual storage. The page simulator uses a separate reference sequence of up to 128 integers (0–9999) and 1–16 frames. FIFO evicts the oldest insertion. LRU evicts the oldest last access. It simulates frames in user space.
+
+| Output in the current directory | Behavior |
+|---|---|
+| task_manager.log | Appends timestamped task transitions across runs. |
+| runtime_events.log | Replaced at startup for the latest session. |
+| execution_report.txt | Replaced by option 15 or the demo. Includes command text, so avoid entering secrets. |
+| page_results.csv | Appends one headerless row per comparison. Fields are frames, reference count, FIFO faults, LRU faults and page sequence. |
+
+Timing uses CLOCK_MONOTONIC. Turnaround spans admission to finish. Response spans admission to first dispatch. Waiting is turnaround minus time in dispatched intervals, including all returns to READY. These wall-clock measurements include scheduler overhead. Averages use successful tasks. The report is captured before cleanup, so it includes retained history.
+
+## Source map
+
+| File | Main functions |
+|---|---|
+| src/main.c and src/ui.c | Menu, samples, demo and terminal rendering |
+| src/scheduler.c | enqueue, dequeue, load_and_run and the example CPU workload |
+| src/process_mgr.c | dispatch_batch, worker_main, run_external, monitor_main, heap audit and export_report |
+| src/memory.c | compare_pages and simulate |
+| src/storage.c | load_jobs and numeric field validation |
+| include/ | Shared data structures and public function declarations |
+| tests/ | `make test` runs 11 Phase 2 checks and 9 Phase 3 checks. Run `bash tests/test_phase1.sh` for the seven original CLI scenarios adapted to v4.0. |
+| evidence/ | Earlier Phase 1 captures and test output, plus [the current Linux test results](evidence/phase3_tests.txt) |
+
+### Reading the demo
+
+Eight tasks should complete. Read the `DISPATCH` lines for execution order, since the registry lists tasks by ID. For the sample sequence with three frames, FIFO has 10 faults and LRU has 9. The heap audit reaches zero tracked bytes when the manager exits. PIDs, timings, worker assignments and slice counts vary across runs.

@@ -5,7 +5,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-#include "task.h"
+#include "phase3.h"
 #include "ui.h"
 
 /* Parse entire input lines so malformed input cannot desynchronize the menu. */
@@ -36,6 +36,7 @@ static int read_int(const char *prompt, int minimum, int maximum, int *value) {
     if (result <= 0) return result;
     errno = 0;
     parsed = strtol(line, &end, 10);
+    if (end == line) { puts("[Error] Enter an integer."); return -1; }
     while (*end == ' ' || *end == '\t') ++end;
     if (errno || end == line || *end || parsed < minimum || parsed > maximum) {
         printf("[Error] Enter an integer from %d to %d.\n", minimum, maximum);
@@ -58,30 +59,84 @@ static void watch_tasks(int seconds) {
     }
 }
 
+static void batch_menu(void) {
+    int choice, ms = 0;
+    char path[512];
+    ui_section("BATCH SCHEDULING / ONE EXECUTION SLOT");
+    puts("Use trusted files only. Each row runs a Linux command.");
+    if (read_int("[1] FCFS  [2] SJF  [3] Round Robin: ",1,3,&choice)<=0) return;
+    if (choice==3 && read_int("Quantum in ms [10-5000]: ",10,5000,&ms)<=0) return;
+    const char *sample = choice==3 ? "examples/rr.txt" : "examples/jobs.txt";
+    printf("Press Enter for %s\n",sample);
+    if (read_line("Batch path: ",path,sizeof path)<=0) return;
+    if (!load_and_run(*path ? path : sample,(Policy)(choice-1),ms))
+        puts("Use 11 to wait, 8 to read a result or 4 to cancel.");
+}
+
+#define SAMPLE "7 0 1 2 0 3 0 4 2 3 0 3 2"
+
+static void page_menu(void) {
+    int frames;
+    char pages[1024];
+    ui_section("FIFO / LRU PAGE REPLACEMENT");
+    if (read_int("Frames [1-16]: ",1,16,&frames)<=0) return;
+    puts("Press Enter for " SAMPLE);
+    if (read_line("Page numbers separated by spaces: ",pages,sizeof pages)<=0) return;
+    compare_pages(*pages ? pages : SAMPLE,frames);
+}
+
+static int demo(void) {
+    for (Policy p=FCFS; p<=RR; ++p) {
+        ui_section(policy_name(p));
+        if (load_and_run(p==RR ? "examples/rr.txt" : "examples/jobs.txt",p,p==RR ? 100 : 0))
+            return 1;
+        wait_all_tasks();
+    }
+    display_tasks_table();
+    display_task_output(7);
+    display_task_output(8);
+    display_heap();
+    TaskStats stats;
+    get_task_stats(&stats);
+    return compare_pages(SAMPLE,3) || export_report() || stats.terminated || stats.completed!=8;
+}
+
 int main(int argc, char **argv) {
     int choice, burst, memory_kb, task_id, seconds, result;
     char command[MAX_CMD_LEN];
     TaskStats stats;
 
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        puts("MiniOS-TM v2.0 (C11, POSIX Linux) - CSE233 Group 04");
+        puts("MiniOS-TM v4.0 Phase 3 (C11, POSIX Linux) - CSE233 Group 04");
         return 0;
     }
-    if (argc != 1) {
-        fprintf(stderr, "Usage: %s [--version]\n", argv[0]);
+    if (argc==4 && !strcmp(argv[1],"--work")) {
+        char *end;
+        long ms=strtol(argv[2],&end,10);
+        if (*end || ms<1 || ms>10000) return 2;
+        return demo_work((int)ms,argv[3]);
+    }
+    int run_demo=argc==2 && !strcmp(argv[1],"--demo");
+    if (argc != 1 && !run_demo) {
+        fprintf(stderr, "Usage: %s [--version | --demo]\n", argv[0]);
         return 2;
     }
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     ui_init();
-    init_task_manager();
+    if (init_task_manager() != 0) return 1;
     ui_banner(getpid(), getppid());
+    if (run_demo) {
+        int status = demo();
+        shutdown_task_manager();
+        return status;
+    }
 
     for (;;) {
         update_background_tasks();
         get_task_stats(&stats);
         ui_menu(&stats);
-        result = read_int("minios> Select [1-7]: ", 1, 7, &choice);
+        result = read_int("minios> Select [1-15]: ", 1, 15, &choice);
         if (result == 0) break;
         if (result < 0) continue;
 
@@ -122,6 +177,26 @@ int main(int argc, char **argv) {
             case 7:
                 ui_system_calls_guide();
                 break;
+            case 8:
+                result = read_int("Task ID for captured output: ", 1, MAX_TASKS, &task_id);
+                if (result == 0) goto done;
+                if (result > 0) display_task_output(task_id);
+                break;
+            case 9:
+                display_worker_pool();
+                break;
+            case 10:
+                result = read_int("Internal sum upper bound [1-10000000]: ", 1, 10000000, &task_id);
+                if (result == 0) goto done;
+                if (result > 0) submit_internal_sum(task_id);
+                break;
+            case 11:
+                wait_all_tasks();
+                break;
+            case 12: batch_menu(); break;
+            case 13: page_menu(); break;
+            case 14: display_heap(); break;
+            case 15: export_report(); break;
             default:
                 break;
         }

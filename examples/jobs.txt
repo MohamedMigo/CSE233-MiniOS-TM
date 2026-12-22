@@ -1,0 +1,4 @@
+# Estimated burst (seconds) | Estimated memory (KB) | Command
+3 | 128 | echo A
+1 | 64  | echo B
+2 | 96  | echo C

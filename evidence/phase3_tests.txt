@@ -1,0 +1,33 @@
+python3 tests/run.py
+[PASS 01] Foreground fork, execve, pipe capture and wait status
+[PASS 02] Both stdout and stderr + nonzero exit status
+[PASS 03] Missing executable returns 127
+[PASS 04] Three concurrent workers, fourth READY, all complete
+[PASS 05] Background output retrieved from the pipe
+[PASS 06] Cancel queued task, SIGTERM running child, shutdown joins workers
+[PASS 07] Internal computation on a POSIX worker thread
+[PASS 08] Large pipe output drained without deadlock; bounded retention
+[PASS 09] Timed view and asynchronous monitor/logger event flush
+[PASS 10] Stress test: 45 queued tasks, no lost jobs
+[PASS 11] Immediate exit cancels pending work and cleans up
+[PASS] All 11 Phase 2 integration tests passed on Linux.
+[PASS] FCFS and SJF use different queue orders for the same file
+[PASS] RR rotates real children, preserving each PID and pipe
+[PASS] Default page totals, heap balance and per-task report times
+[PASS] Stable SJF ties, CRLF input, output lookup and append-only history
+[PASS] Reject malformed batches without partial execution
+[PASS] Single-frame, policy difference, invalid input and CSV persistence
+[PASS] Capacity check leaves existing tasks intact
+[PASS] Cancel a paused and a running RR task, then reap and release both
+[PASS] A failed task does not block the next job
+[PASS] All 9 Phase 3 integration tests passed on Linux.
+
+[TEST 1] Foreground fork, execve, getpid/getppid, waitpid
+[TEST 2] Quoted execve argument
+[TEST 3] Missing executable -> exit 127
+[TEST 4] Background tasks, WNOHANG, kill and reaping
+[TEST 5] Clean exit terminates and reaps active children
+[OK] Original five system-call tests passed.
+[TEST 6] Modern CLI overview, system-call inspector and version
+[TEST 7] Timed process monitor displays updated task state
+[PASS] All seven Phase 1 + Modern CLI Linux tests passed.

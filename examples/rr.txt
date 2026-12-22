@@ -1,0 +1,3 @@
+# Two CPU-bound processes. Try a 100 ms time slice.
+1 | 128 | ./minios_tm --work 320 A
+1 | 64  | ./minios_tm --work 220 B

@@ -1,3 +1,9 @@
-minios_tm
+/minios_tm
 *.o
 *.out
+.DS_Store
+/runtime_events.log
+/task_manager.log
+/page_results.csv
+/execution_report.txt
+__pycache__/

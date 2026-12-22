@@ -1,3 +1,44 @@
+# تشغيل MiniOS-TM على Ubuntu أو WSL2
+
+من المجلد اللي فيه Makefile شغّل الأوامر دي. الاختبارات بتشتغل في مجلدات مؤقتة، والديمو بيكتب تقرير جديد في مجلد التشغيل.
+
+```bash
+make
+make test
+make demo
+./minios_tm
+```
+
+## تجربة الجدولة من القائمة
+
+1. اختار 12، ثم 1 لتجربة FCFS. اضغط Enter عند مسار الملف لاستخدام المثال، ثم اختار 11 لانتظار انتهاء الدفعة.
+2. كرر الخطوات مع 2 لتجربة SJF. بص على سطور DISPATCH. ترتيب التشغيل بيتغير من A B C إلى B C A. جدول المهام في اختيار 3 بيعرض الصفوف بترتيب رقم المهمة.
+3. جرب 12 ثم 3 لتشغيل Round Robin. اكتب 100 ملّي ثانية، واقبل الملف الافتراضي، ثم اختار 11 وبعدها 9. دور على SIGSTOP وSIGCONT لنفس رقم العملية.
+4. اختار 13، ثم 3 فريمات، واضغط Enter عند طلب الصفحات. في المثال ده FIFO سجلت 10 أخطاء صفحات وLRU سجلت 9.
+5. اختار 14 لمراجعة الذاكرة، ثم 15 لتصدير التقرير، ثم 5 للخروج وتحرير سجلات النتائج.
+
+## قراءة النتائج
+
+```bash
+cat execution_report.txt
+grep 'child launched' runtime_events.log
+grep -E 'SIGSTOP|SIGCONT' runtime_events.log
+```
+
+الملف runtime_events.log بيتكتب من جديد مع كل تشغيل. الملف task_manager.log بيحتفظ بسجل الأحداث عبر الجلسات. شغّل ملفات مهام موثوق فيها بس لأن الأوامر بتشتغل بصلاحياتك.
+
+## تتبع الكود
+
+- [main.c](src/main.c) بيبدأ البرنامج ويختار الإجراء حسب رقم القائمة.
+- [storage.c](src/storage.c) بيقرأ المدخلات ويتحقق من صيغة كل سطر.
+- [scheduler.c](src/scheduler.c) بيحدد مكان كل مهمة في طابور الانتظار.
+- [process_mgr.c](src/process_mgr.c) فيه تشغيل العمليات والتزامن والتسجيل وحساب الأوقات.
+- [memory.c](src/memory.c) بيقارن سياسات استبدال الصفحات.
+- [ui.c](src/ui.c) مسؤول عن عرض القائمة والألوان.
+
+<details>
+<summary>دليل المرحلة الأولى للإصدار القديم v2.0</summary>
+
 # دليل التسليم والمناقشة - MiniOS-TM v2 (Modern C11)
 
 ## قبل التسليم
@@ -73,3 +114,5 @@ It checks background task completion on each menu refresh or new action, plus cl
 - واجهة المستخدم في src/ui.c منفصلة عن إدارة العمليات في src/process_mgr.c.
 - الاختبارات السبعة: make test.
 - الـLive Monitor مش Thread ولا asynchronous reaper (الميزات دي لمراحل قادمة).
+
+</details>
