@@ -24,11 +24,11 @@ extern char **environ;
 typedef struct {
     TaskPCB pcb;
     char output[OUT_CAP + 1];
-    size_t used, received;
+    size_t used, received;  // Keep draining the pipe even when the output buffer fills.
     int cancel, pipe_fd, slices;
     Policy policy;
     struct timespec admitted;
-    double service;
+    double service;  // Total wall time across this task's dispatched intervals.
     struct timespec started, ended, cancel_at;
 } Record;
 // Store each task record until shutdown so its output stays available.
@@ -42,7 +42,7 @@ static size_t allocations, releases, live_bytes, peak_bytes;
 
 static void *tracked_alloc(size_t size) {
     void *ptr = malloc(size);
-    if (ptr) {
+    if (ptr) {  // Count only successful allocations.
         ++allocations;
         live_bytes += size;
         if (live_bytes > peak_bytes) peak_bytes = live_bytes;
@@ -51,7 +51,7 @@ static void *tracked_alloc(size_t size) {
 }
 
 static void tracked_free(void *ptr, size_t size) {
-    if (!ptr) return;
+    if (!ptr) return;  // Skip NULL after a worker requeues its node.
     free(ptr);
     ++releases;
     live_bytes -= size;
@@ -63,8 +63,8 @@ static void print_heap(FILE *out) {
 }
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
-static sem_t available;
+static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;  // Wake waiters when task or log state changes.
+static sem_t available;  // Workers need one permit per dispatch.
 static pthread_t workers[WORKERS], monitor;
 static int worker_ids[WORKERS], stopping, monitor_stop, log_error;
 static char events[EVENT_CAP][180];
@@ -105,7 +105,7 @@ static void finish_locked(Record *r, int code, int sig) {
 }
 static void append_locked(Record *r,const char *buf,size_t n) {
     size_t take=n; r->received+=n;
-    if(take>OUT_CAP-r->used) take=OUT_CAP-r->used;
+    if(take>OUT_CAP-r->used) take=OUT_CAP-r->used;  // Reserve the extra byte for the terminator.
     memcpy(r->output+r->used,buf,take); r->used+=take; r->output[r->used]='\0';
 }
 static void append_text_locked(Record *r,const char *s) { append_locked(r,s,strlen(s)); }
@@ -173,7 +173,7 @@ static int resolve_path(const char *name,char path[PATH_CAP]) {
 static int setup_pipe(int fd[2]) {
     if(pipe(fd)<0) return -1;
     if(fcntl(fd[0],F_SETFD,FD_CLOEXEC)<0 || fcntl(fd[1],F_SETFD,FD_CLOEXEC)<0 ||
-       fcntl(fd[0],F_SETFL,O_NONBLOCK)<0) {
+       fcntl(fd[0],F_SETFL,O_NONBLOCK)<0) {  // Read without blocking the scheduler.
         close(fd[0]);close(fd[1]);return -1;
     }
     return 0;
@@ -207,9 +207,9 @@ static void launch_child(Record *r) {
     // Create a child process.
     pid_t pid=fork();
     if(pid==0) {
-        close(fd[0]);
+        close(fd[0]);  // The child only writes to the pipe.
         if(dup2(fd[1],STDOUT_FILENO)<0 || dup2(fd[1],STDERR_FILENO)<0) _exit(126);
-        close(fd[1]);
+        close(fd[1]);  // stdout and stderr now point to the pipe.
         /* Prevent background jobs from stealing the controller's keyboard input. */
         int input=open("/dev/null",O_RDONLY);
         if(input<0 || dup2(input,STDIN_FILENO)<0) _exit(126);
@@ -219,7 +219,7 @@ static void launch_child(Record *r) {
         static const char msg[]="[EXEC] execve failed\n";
         (void)write(STDERR_FILENO,msg,sizeof msg-1); _exit(127);
     }
-    close(fd[1]);
+    close(fd[1]);  // The parent must close its writer so the reader can see EOF.
     if(pid<0) { close(fd[0]); append_text_locked(r,"[PROCESS] fork failed\n");finish_locked(r,125,0);return; }
     // Save the child PID and the read end of its output pipe.
     r->pcb.pid=pid;
@@ -231,15 +231,15 @@ static void launch_child(Record *r) {
 static void run_external(Record *r) {
     if (r->pipe_fd < 0) launch_child(r);
     else {
-        (void)kill(r->pcb.pid, SIGCONT);
+        (void)kill(r->pcb.pid, SIGCONT);  // Resume the same PID instead of launching the command again.
         event_locked(r,"SIGCONT resumed");
     }
     if (r->pipe_fd < 0) return;
     int status=0, fd_read=r->pipe_fd;
     pid_t pid=r->pcb.pid;
     int quantum = r->policy == RR ? ready.quantum_ms : 0;
-    struct timespec slice_start = now();
-    pthread_mutex_unlock(&lock);
+    struct timespec slice_start = now();  // Measure the time slice with the monotonic clock.
+    pthread_mutex_unlock(&lock);  // Allow other workers to run while we poll for output.
     int done=0, eof=0, wait_error=0;
     while(!done) {
         int timeout = eof ? 1 : (quantum ? 5 : 50);
@@ -247,7 +247,7 @@ static void run_external(Record *r) {
         if(!eof) {
             struct pollfd p={.fd=fd_read,.events=POLLIN};
             (void)poll(&p,1,timeout);
-            for(int j=0;j<16;++j) {
+            for(int j=0;j<16;++j) {  // Limit reads so the worker checks time and status regularly.
                 ssize_t n=read(fd_read,buf,sizeof buf);
                 if(n>0) {pthread_mutex_lock(&lock);append_locked(r,buf,(size_t)n);pthread_mutex_unlock(&lock);}
                 else if(n==0){eof=1;break;} else if(errno!=EINTR) break;
@@ -262,10 +262,10 @@ static void run_external(Record *r) {
         if (!done && !r->cancel && quantum && elapsed(slice_start,now())*1000 >= quantum) {
             /* Confirm the stop before releasing the CPU slot. The child may
                finish between the non-blocking check and the stop signal. */
-            if (kill(pid,SIGSTOP)==0) {
+            if (kill(pid,SIGSTOP)==0) {  // Pause the child when its time slice expires.
                 do { got=waitpid(pid,&status,WUNTRACED); } while (got<0 && errno==EINTR);
                 if (got==pid && WIFSTOPPED(status)) {
-                    r->pcb.state=TASK_READY;
+                    r->pcb.state=TASK_READY;  // The worker will put this task back at the tail.
                     event_locked(r,"SIGSTOP time slice ended");
                     return;
                 }
@@ -304,9 +304,9 @@ static void run_internal(Record *r) {
 static void *worker_main(void *arg) {
     int id=*(int *)arg;
     for(;;) {
-        int rc; do{rc=sem_wait(&available);}while(rc<0 && errno==EINTR);
+        int rc; do{rc=sem_wait(&available);}while(rc<0 && errno==EINTR);  // Wait for permission to take a job.
         if(rc<0) return NULL;
-        pthread_mutex_lock(&lock);
+        pthread_mutex_lock(&lock);  // Protect the dequeue and state update together.
         Node *node = dequeue(&ready);
         if (!node) {
             int quit = stopping;
@@ -317,7 +317,7 @@ static void *worker_main(void *arg) {
         Record *r = records[node->index];
         if (r->pcb.state == TASK_READY) {
             struct timespec begin = now();
-            if (!r->slices) r->started = begin;
+            if (!r->slices) r->started = begin;  // Response time uses the first turn only.
             ++r->slices;
             r->pcb.worker_id = id;
             r->pcb.state = TASK_RUNNING;
@@ -336,7 +336,7 @@ static void *worker_main(void *arg) {
             worker_task[id-1]=0;
             if (r->pcb.state == TASK_READY) {
                 enqueue(&ready,node);
-                node = NULL;
+                node = NULL;  // The queue owns the node again, so skip freeing it below.
             } else ++worker_done[id-1];
         }
         tracked_free(node,sizeof *node);
@@ -354,7 +354,7 @@ static void *worker_main(void *arg) {
 /* Keep the latest run for compatibility and append a timestamped history. */
 static void *monitor_main(void *unused) {
     (void)unused;
-    FILE *history = fopen("task_manager.log","ae");
+    FILE *history = fopen("task_manager.log","ae");  // Keep events across runs.
     int logfd=open("runtime_events.log",O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC,0644);
     FILE *f=logfd>=0?fdopen(logfd,"w"):NULL;
     if(!f && logfd>=0)close(logfd);
@@ -364,7 +364,7 @@ static void *monitor_main(void *unused) {
         if(logged==event_count && monitor_stop)break;
         char line[180];
         snprintf(line,sizeof line,"%s",events[logged % EVENT_CAP]);
-        pthread_mutex_unlock(&lock);
+        pthread_mutex_unlock(&lock);  // Do file I/O outside the shared lock.
         int failed=f && (fprintf(f,"%s\n",line)<0 || fflush(f)!=0);
         time_t stamp = time(NULL);
         struct tm when;
@@ -399,11 +399,11 @@ int init_task_manager(void) {
 }
 /* Build a task privately so an allocation failure can roll back the batch. */
 static Node *prepare(size_t index, const char *cmd, int burst, int kb, int bg, int internal) {
-    Record *r = tracked_alloc(sizeof *r);
+    Record *r = tracked_alloc(sizeof *r);  // Keep the result available until shutdown.
     if (!r) return NULL;
-    Node *node = tracked_alloc(sizeof *node);
+    Node *node = tracked_alloc(sizeof *node);  // The queue node refers to the record by index.
     if (!node) {
-        tracked_free(r,sizeof *r);
+        tracked_free(r,sizeof *r);  // Undo the first allocation if the second fails.
         return NULL;
     }
     memset(r,0,sizeof *r);
@@ -454,7 +454,7 @@ int dispatch_batch(const Job *jobs, int count, Policy policy, int quantum_ms) {
     for (int i=0; i<count; ++i) {
         pending[i] = prepare(task_count+i,jobs[i].command,jobs[i].burst,jobs[i].kb,1,0);
         if (!pending[i]) {
-            while (i>0) {
+            while (i>0) {  // Roll back earlier jobs before any worker sees the batch.
                 --i;
                 tracked_free(pending[i],sizeof(Node));
                 tracked_free(records[task_count+i],sizeof(Record));
@@ -468,10 +468,10 @@ int dispatch_batch(const Job *jobs, int count, Policy policy, int quantum_ms) {
     ready.policy = policy;
     ready.quantum_ms = quantum_ms;
     batch_active = 1;
-    struct timespec arrival = now();
+    struct timespec arrival = now();  // All jobs in the batch share one arrival time.
     for (int i=0; i<count; ++i) admit(pending[i],arrival);
     printf("[BATCH] %s jobs=%d slots=1 quantum=%d ms\n",policy_name(policy),count,quantum_ms);
-    sem_post(&available);
+    sem_post(&available);  // One permit starts the first turn of this batch.
     pthread_mutex_unlock(&lock);
     return 0;
 }
@@ -489,7 +489,7 @@ static int submit(const char *cmd,int burst,int memory,int bg,int internal) {
     if (!node) {pthread_mutex_unlock(&lock);perror("malloc");return -1;}
     Record *r=records[task_count];
     admit(node,now());
-    sem_post(&available);
+    sem_post(&available);  // Manual jobs each release their own permit.
     printf("[QUEUE] Task #%d READY | sem_post | %s\n",r->pcb.task_id,bg?"background":"foreground");
     int id=r->pcb.task_id;
     if(!bg){
@@ -581,7 +581,7 @@ void shutdown_task_manager(void){
     for(size_t i=0;i<task_count;++i)request_cancel_locked(records[i]);
     pthread_mutex_unlock(&lock);
     for(int i=0;i<WORKERS;++i)sem_post(&available);
-    for(int i=0;i<WORKERS;++i)pthread_join(workers[i],NULL);
+    for(int i=0;i<WORKERS;++i)pthread_join(workers[i],NULL);  // Wait for workers before freeing shared task records.
     pthread_mutex_lock(&lock);monitor_stop=1;pthread_cond_broadcast(&changed);pthread_mutex_unlock(&lock);
     pthread_join(monitor,NULL);sem_destroy(&available);
     for (size_t i=0;i<task_count;++i) tracked_free(records[i],sizeof(Record));
@@ -620,10 +620,10 @@ int export_report(void) {
     for (size_t i=0; i<task_count; ++i) {
         Record *r=records[i];
         double tat = elapsed(r->admitted,r->ended)*1000;
-        double wait = tat - r->service*1000;
+        double wait = tat - r->service*1000;  // Exclude every running interval, including resumed turns.
         double resp = r->slices ? elapsed(r->admitted,r->started)*1000 : -1;
         if (wait<0) wait=0;
-        if (r->pcb.state == TASK_COMPLETED) {
+        if (r->pcb.state == TASK_COMPLETED) {  // Only successful tasks contribute to the averages.
             waiting += wait;
             turnaround += tat;
             response += resp;

@@ -35,7 +35,7 @@ static int read_int(const char *prompt, int minimum, int maximum, int *value) {
     int result = read_line(prompt, line, sizeof(line));
     if (result <= 0) return result;
     errno = 0;
-    parsed = strtol(line, &end, 10);
+    parsed = strtol(line, &end, 10);  // Keep the first unparsed character to catch input like 12x.
     if (end == line) { puts("[Error] Enter an integer."); return -1; }
     while (*end == ' ' || *end == '\t') ++end;
     if (errno || end == line || *end || parsed < minimum || parsed > maximum) {
@@ -60,16 +60,16 @@ static void watch_tasks(int seconds) {
 }
 
 static void batch_menu(void) {
-    int choice, ms = 0;
+    int choice, ms = 0;  // Only Round Robin needs a time slice.
     char path[512];
     ui_section("BATCH SCHEDULING / ONE EXECUTION SLOT");
     puts("Use trusted files only. Each row runs a Linux command.");
     if (read_int("[1] FCFS  [2] SJF  [3] Round Robin: ",1,3,&choice)<=0) return;
     if (choice==3 && read_int("Quantum in ms [10-5000]: ",10,5000,&ms)<=0) return;
-    const char *sample = choice==3 ? "examples/rr.txt" : "examples/jobs.txt";
+    const char *sample = choice==3 ? "examples/rr.txt" : "examples/jobs.txt";  // CPU-bound jobs show RR pauses.
     printf("Press Enter for %s\n",sample);
     if (read_line("Batch path: ",path,sizeof path)<=0) return;
-    if (!load_and_run(*path ? path : sample,(Policy)(choice-1),ms))
+    if (!load_and_run(*path ? path : sample,(Policy)(choice-1),ms))  // The menu starts at 1, the enum at 0.
         puts("Use 11 to wait, 8 to read a result or 4 to cancel.");
 }
 
@@ -82,7 +82,7 @@ static void page_menu(void) {
     if (read_int("Frames [1-16]: ",1,16,&frames)<=0) return;
     puts("Press Enter for " SAMPLE);
     if (read_line("Page numbers separated by spaces: ",pages,sizeof pages)<=0) return;
-    compare_pages(*pages ? pages : SAMPLE,frames);
+    compare_pages(*pages ? pages : SAMPLE,frames);  // An empty line selects the built-in page sequence.
 }
 
 static int demo(void) {
@@ -90,7 +90,7 @@ static int demo(void) {
         ui_section(policy_name(p));
         if (load_and_run(p==RR ? "examples/rr.txt" : "examples/jobs.txt",p,p==RR ? 100 : 0))
             return 1;
-        wait_all_tasks();
+        wait_all_tasks();  // Finish this batch before changing the scheduling policy.
     }
     display_tasks_table();
     display_task_output(7);
@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
 
     setvbuf(stdout, NULL, _IOLBF, 0);
     ui_init();
-    if (init_task_manager() != 0) return 1;
+    if (init_task_manager() != 0) return 1;  // Start the workers and the event logger before accepting jobs.
     ui_banner(getpid(), getppid());
     if (run_demo) {
         int status = demo();
@@ -137,7 +137,7 @@ int main(int argc, char **argv) {
         get_task_stats(&stats);
         ui_menu(&stats);
         result = read_int("minios> Select [1-15]: ", 1, 15, &choice);
-        if (result == 0) break;
+        if (result == 0) break;  // End of input goes through normal cleanup.
         if (result < 0) continue;
 
         switch (choice) {
@@ -154,7 +154,7 @@ int main(int argc, char **argv) {
                 result = read_int("Estimated memory (KB, 1-1048576): ", 1, 1048576, &memory_kb);
                 if (result == 0) goto done;
                 if (result < 0) break;
-                create_and_run_task(command, burst, memory_kb, choice == 2);
+                create_and_run_task(command, burst, memory_kb, choice == 2);  // Option 2 returns to the menu immediately.
                 break;
             case 3:
                 ui_section("TASK REGISTRY / PROCESS STATUS");
@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
                 break;
         }
     }
-done:
+done:  // Both option 5 and end of input reach this cleanup path.
     shutdown_task_manager();
     puts("MiniOS-TM exited cleanly. Goodbye!");
     return 0;

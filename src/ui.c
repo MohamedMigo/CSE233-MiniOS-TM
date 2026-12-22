@@ -20,7 +20,7 @@ static const char *color(const char *value) { return use_color ? value : ""; }
 
 void ui_init(void) {
     const char *term = getenv("TERM");
-    const char *no_color = getenv("NO_COLOR");
+    const char *no_color = getenv("NO_COLOR");  // Honor the NO_COLOR preference.
     use_color = isatty(STDOUT_FILENO) && term && strcmp(term, "dumb") != 0 &&
                 !(no_color && *no_color);
 }

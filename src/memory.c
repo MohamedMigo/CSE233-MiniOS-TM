@@ -14,20 +14,20 @@ static int simulate(const int *pages, int count, int capacity, int lru) {
     for (int t = 0; t < count; ++t) {
         int slot = 0, evicted = -1;
         while (slot < used && frame[slot] != pages[t]) ++slot;
-        int hit = slot < used;
+        int hit = slot < used;  // A match must be inside the occupied frames.
         if (!hit) {
             ++faults;
             if (used < capacity) {
-                ++used;
+                ++used;  // Use a free frame before evicting a page.
             } else {
-                slot = 0;
+                slot = 0;  // The smallest timestamp identifies the page to evict.
                 for (int i = 1; i < used; ++i)
                     if (stamp[i] < stamp[slot]) slot = i;
                 evicted = frame[slot];
             }
             frame[slot] = pages[t];
         }
-        if (!hit || lru) stamp[slot] = t;
+        if (!hit || lru) stamp[slot] = t;  // A hit refreshes the timestamp only for LRU.
         printf("        %4d  %4d  %-7s  ", t+1, pages[t], hit ? "HIT" : "FAULT");
         if (evicted < 0) printf("      -"); else printf("%7d", evicted);
         printf("   [");
@@ -56,7 +56,7 @@ int compare_pages(const char *text, int frames) {
         text = end;
     }
     if (!n) { puts("[Error] No pages supplied."); return -1; }
-    int fifo = simulate(pages, n, frames, 0);
+    int fifo = simulate(pages, n, frames, 0);  // Give both policies the same page sequence.
     int lru = simulate(pages, n, frames, 1);
     printf("[PAGES] frames=%d references=%d FIFO=%d LRU=%d faults\n", frames, n, fifo, lru);
     FILE *file = fopen("page_results.csv", "ae");

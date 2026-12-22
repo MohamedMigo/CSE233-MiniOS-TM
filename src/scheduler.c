@@ -13,10 +13,10 @@ const char *policy_name(Policy policy) {
 }
 
 int load_and_run(const char *path, Policy policy, int quantum_ms) {
-    Job jobs[MAX_TASKS];
+    Job jobs[MAX_TASKS];  // Hold input here until the whole file is valid.
     int count = load_jobs(path, jobs);
     if (count < 1) return -1;
-    return dispatch_batch(jobs, count, policy, quantum_ms);
+    return dispatch_batch(jobs, count, policy, quantum_ms);  // Workers run the batch after admission.
 }
 
 /* A short CPU-bound child for repeatable preemption demonstrations.
@@ -26,7 +26,7 @@ int demo_work(int ms, const char *label) {
     if (ms < 1 || ms > 10000 || clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &start)) return 2;
     printf("start %s\n", label);
     fflush(stdout);
-    double used;
+    double used;  // Count CPU time in milliseconds, excluding pauses.
     do {
         if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &current)) return 2;
         used = (current.tv_sec - start.tv_sec) * 1000.0 +
@@ -42,13 +42,13 @@ int demo_work(int ms, const char *label) {
 void enqueue(Queue *q, Node *node) {
     node->next = NULL;
     if (q->policy == SJF) {
-        Node **link = &q->head;
-        while (*link && (*link)->burst <= node->burst) link = &(*link)->next;
-        node->next = *link;
-        *link = node;
+        Node **link = &q->head;  // Start with the pointer that owns the first node.
+        while (*link && (*link)->burst <= node->burst) link = &(*link)->next;  // Skip ties to preserve arrival order.
+        node->next = *link;  // Keep the rest of the list attached.
+        *link = node;  // This updates either the head or the previous node's next pointer.
         if (!node->next) q->tail = node;
     } else {
-        if (q->tail) q->tail->next = node;
+        if (q->tail) q->tail->next = node;  // FCFS and RR both append at the tail.
         else q->head = node;
         q->tail = node;
     }
@@ -59,7 +59,7 @@ Node *dequeue(Queue *q) {
     Node *first = q->head;
     if (!first) return NULL;
     q->head = first->next;
-    if (!q->head) q->tail = NULL;
+    if (!q->head) q->tail = NULL;  // Removing the last node empties both ends.
     --q->depth;
-    return first;
+    return first;  // The worker can reuse this node for another RR turn.
 }
